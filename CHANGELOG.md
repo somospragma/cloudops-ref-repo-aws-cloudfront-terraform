@@ -5,6 +5,17 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Añadido
+- `response_headers_policies` (opcional, default `{}`): crea `aws_cloudfront_response_headers_policy` con `security_headers` (HSTS, content-type-options, frame-options, referrer-policy, XSS, CSP), `cors`, `custom_headers` y `remove_headers`. Nombre `<client>-<project>-<environment>-rhp-<clave>`.
+- `default_response_headers_policy_key` y `response_headers_policy_key` (en `ordered_cache_behavior`), opcionales, para asociar una política del módulo por clave; son excluyentes con los campos `*_id`.
+- Output `response_headers_policy_ids`.
+- `precondition` en `aws_cloudfront_distribution` que rechaza una `*_response_headers_policy_key` que no sea clave de `response_headers_policies` (no añade atributos ni cambia el plan de quien no usa la opción).
+- Tests con `terraform test` y `mock_provider` en `tests/`: retrocompatibilidad con v1.3.0 y política de encabezados.
+### Compatibilidad
+- Sin cambios para consumidores existentes: `response_headers_policies` tiene default `{}` y las claves son `null` por defecto, con lo que el id de política de cada comportamiento sigue siendo el que ya se pasa. No se crea ningún recurso nuevo, no se modifica la distribución, y no cambian `required_version` ni la versión mínima del provider.
+- `server_timing_headers_config` no está incluido.
+
 ## [1.3.0] - 2026-11-11
 ### Añadido
 - Soporte para orígenes Lambda Function URL protegidos con OAC (`lambda_origin`)

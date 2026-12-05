@@ -28,6 +28,7 @@ module "cloudfront" {
 - ✅ Grupos de origen para failover
 - ✅ Asociación de funciones CloudFront y Lambda@Edge
 - ✅ Restricciones geográficas
+- ✅ Políticas de encabezados de respuesta (`response_headers_policies`: security headers, CORS, encabezados personalizados y encabezados a quitar), opcionales
 
 ## Implementación y Configuración
 
@@ -77,6 +78,7 @@ module "cloudfront" {
 | aws_cloudfront_origin_access_control | Control de acceso de origen para S3 |
 | aws_cloudfront_origin_access_control (oac_lambda) | Control de acceso de origen tipo `lambda` para Lambda Function URL |
 | aws_cloudfront_vpc_origin | Origen VPC para ALB |
+| aws_cloudfront_response_headers_policy | Política de encabezados de respuesta (opcional, una por clave de `response_headers_policies`) |
 
 > El `aws_lambda_permission` que autoriza a CloudFront a invocar la Function URL **no es gestionado por este módulo** y debe crearse por aparte.
 
@@ -89,6 +91,7 @@ module "cloudfront" {
 | subdomain | Nombre del subdominio para la distribución CloudFront | `string` | n/a | sí |
 | environment | Entorno en el que se desplegará la distribución CloudFront (dev, qa, pdn) | `string` | n/a | sí |
 | additional_tags | Etiquetas adicionales para todos los recursos creados por el módulo | `map(string)` | `{}` | no |
+| response_headers_policies | Políticas de encabezados de respuesta a crear, por clave (ver "Políticas de encabezados de respuesta") | `map(object(...))` | `{}` | no |
 
 ### Estructura de Configuración
 
@@ -169,6 +172,7 @@ variable "cloudfront_config" {
     default_viewer_protocol_policy     = string       # Política de protocolo (redirect-to-https, https-only, allow-all)
     default_cache_policy_id            = string       # ID de la política de caché
     default_response_headers_policy_id = string       # ID de la política de encabezados de respuesta
+    default_response_headers_policy_key = optional(string, null) # Clave de una política de response_headers_policies (excluyente con el id)
     default_origin_request_policy_id   = string       # ID de la política de solicitud de origen
     default_compress                   = bool         # Comprimir respuestas
     
@@ -194,6 +198,7 @@ variable "cloudfront_config" {
       viewer_protocol_policy     = string        # Política de protocolo
       cache_policy_id            = string        # ID de la política de caché
       response_headers_policy_id = string        # ID de la política de encabezados de respuesta
+      response_headers_policy_key = optional(string, null) # Clave de una política de response_headers_policies (excluyente con el id)
       compress                   = bool          # Comprimir respuestas
       
       # Asociación de funciones CloudFront para este comportamiento
@@ -246,6 +251,41 @@ variable "cloudfront_config" {
 |--------|-------------|
 | cloudfront_info | Información sobre las distribuciones CloudFront creadas, incluyendo domain_name, cloudfront_id y cloudfront_arn |
 | oac_lambda_info | IDs y ARNs de los OAC de orígenes Lambda, con clave `<cloudfront>-<lambda_origin>` |
+| response_headers_policy_ids | IDs de las políticas de encabezados de respuesta creadas, con la clave de `response_headers_policies` |
+
+### Políticas de encabezados de respuesta
+
+`response_headers_policies` (opcional, default `{}`) crea `aws_cloudfront_response_headers_policy` con el nombre `<client>-<project>-<environment>-rhp-<clave>`. Cada política define al menos uno de `security_headers`, `cors`, `custom_headers` o `remove_headers`:
+
+```hcl
+response_headers_policies = {
+  frontend = {
+    comment = "Security headers del frontend"
+    security_headers = {
+      strict_transport_security = { access_control_max_age_sec = 31536000, include_subdomains = true }
+      content_type_options      = {}
+      frame_options             = { frame_option = "DENY" }
+      referrer_policy           = { referrer_policy = "strict-origin-when-cross-origin" }
+      xss_protection            = { protection = true, mode_block = true }
+      content_security_policy   = { content_security_policy = "default-src 'self'" }
+    }
+    custom_headers = { "x-demo" = { value = "1" } }
+    remove_headers = ["Server"]
+  }
+}
+
+cloudfront_config = {
+  site = {
+    # ...
+    default_response_headers_policy_key = "frontend" # en lugar de default_response_headers_policy_id
+  }
+}
+```
+
+- La política se asocia a un comportamiento con `default_response_headers_policy_key` (comportamiento por defecto) o `response_headers_policy_key` (cada `ordered_cache_behavior`). Se usa la clave y no el output porque la política y la distribución viven en el mismo módulo: pasar `module.<x>.response_headers_policy_ids[...]` como entrada del propio módulo sería una dependencia circular. El output sirve para asociarlas desde fuera (por ejemplo, otra distribución).
+- La clave y el id son excluyentes en un mismo comportamiento (la validación lo rechaza); una clave que no existe en `response_headers_policies` se rechaza en el plan con un mensaje propio (`precondition` en la distribución, requiere Terraform >= 1.2).
+- Los defaults de `override` (`true`) y de `origin_override` (`true`) son los de uso habitual. En `xss_protection`, `report_uri` no se puede usar con `mode_block = true` (según la documentación del API de CloudFront; no probado contra AWS). `security_headers = {}` cuenta como política vacía y `remove_headers` no admite repetidos.
+- No se incluye `server_timing_headers_config`.
 
 ### Ejemplos de Uso
 

@@ -17,3 +17,8 @@ output "oac_lambda_info" {
     }
   }
 }
+
+output "response_headers_policy_ids" {
+  description = "IDs de las políticas de encabezados de respuesta creadas por el módulo, con la clave de response_headers_policies"
+  value       = { for key, policy in aws_cloudfront_response_headers_policy.policy : key => policy.id }
+}

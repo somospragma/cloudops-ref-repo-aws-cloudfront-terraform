@@ -100,6 +100,10 @@ variable "cloudfront_config" {
     default_response_headers_policy_id = optional(string, "")
     default_origin_request_policy_id   = optional(string, "")
     default_compress                   = bool
+
+    # Clave de una política de response_headers_policies (excluyente con default_response_headers_policy_id)
+    default_response_headers_policy_key = optional(string, null)
+
     default_function_association = optional(map(object({
       event_type   = string
       function_arn = string
@@ -119,6 +123,10 @@ variable "cloudfront_config" {
       origin_request_policy_id   = optional(string, "")
       response_headers_policy_id = optional(string, "")
       compress                   = bool
+
+      # Clave de una política de response_headers_policies (excluyente con response_headers_policy_id)
+      response_headers_policy_key = optional(string, null)
+
       function_association = optional(map(object({
         event_type   = string
         function_arn = string
@@ -257,5 +265,106 @@ variable "cloudfront_config" {
       ])
     ])
     error_message = "Los event_type para lambda_function_association deben ser: viewer-request, viewer-response, origin-request, origin-response."
+  }
+
+  validation {
+    condition = alltrue([
+      for k, v in var.cloudfront_config : v.default_response_headers_policy_key == null ? true : v.default_response_headers_policy_id == ""
+    ])
+    error_message = "default_response_headers_policy_key y default_response_headers_policy_id son excluyentes: si se define la clave, el id debe quedar vacío."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.cloudfront_config : [
+        for bk, b in v.ordered_cache_behavior : b.response_headers_policy_key == null ? true : b.response_headers_policy_id == ""
+      ]
+    ]))
+    error_message = "response_headers_policy_key y response_headers_policy_id son excluyentes en ordered_cache_behavior: si se define la clave, el id debe quedar vacío."
+  }
+}
+
+variable "response_headers_policies" {
+  description = "Políticas de encabezados de respuesta (aws_cloudfront_response_headers_policy) a crear, por clave. Se asocian a un comportamiento con default_response_headers_policy_key o response_headers_policy_key, o por id con los campos *_id"
+  type = map(object({
+    comment = optional(string, null)
+    security_headers = optional(object({
+      strict_transport_security = optional(object({
+        access_control_max_age_sec = number
+        include_subdomains         = optional(bool, false)
+        preload                    = optional(bool, false)
+        override                   = optional(bool, true)
+      }), null)
+      content_type_options = optional(object({
+        override = optional(bool, true)
+      }), null)
+      frame_options = optional(object({
+        frame_option = string # DENY | SAMEORIGIN
+        override     = optional(bool, true)
+      }), null)
+      referrer_policy = optional(object({
+        referrer_policy = string
+        override        = optional(bool, true)
+      }), null)
+      xss_protection = optional(object({
+        protection = bool
+        mode_block = optional(bool, null)
+        report_uri = optional(string, null)
+        override   = optional(bool, true)
+      }), null)
+      content_security_policy = optional(object({
+        content_security_policy = string
+        override                = optional(bool, true)
+      }), null)
+    }), null)
+    cors = optional(object({
+      access_control_allow_credentials = bool
+      access_control_allow_headers     = list(string)
+      access_control_allow_methods     = list(string)
+      access_control_allow_origins     = list(string)
+      access_control_expose_headers    = optional(list(string), [])
+      access_control_max_age_sec       = optional(number, null)
+      origin_override                  = optional(bool, true)
+    }), null)
+    custom_headers = optional(map(object({ # clave = nombre del encabezado
+      value    = string
+      override = optional(bool, true)
+    })), {})
+    remove_headers = optional(list(string), [])
+  }))
+  default = {}
+
+  validation {
+    condition = length([
+      for k, p in var.response_headers_policies : k
+      if p.cors == null && length(p.custom_headers) == 0 && length(p.remove_headers) == 0 && (
+        p.security_headers == null ? true : (
+          p.security_headers.strict_transport_security == null && p.security_headers.content_type_options == null &&
+          p.security_headers.frame_options == null && p.security_headers.referrer_policy == null &&
+          p.security_headers.xss_protection == null && p.security_headers.content_security_policy == null
+        )
+      )
+    ]) == 0
+    error_message = "Cada política de response_headers_policies debe definir al menos un encabezado de security_headers (security_headers = {} cuenta como vacío), cors, custom_headers o remove_headers."
+  }
+
+  validation {
+    condition = length([
+      for k, p in var.response_headers_policies : k
+      if p.security_headers == null ? false : (
+        p.security_headers.xss_protection == null ? false : (
+          p.security_headers.xss_protection.mode_block == true && p.security_headers.xss_protection.report_uri != null
+        )
+      )
+    ]) == 0
+    error_message = "En xss_protection, report_uri no se puede usar con mode_block = true."
+  }
+
+  validation {
+    condition = length([
+      for k, p in var.response_headers_policies : k
+      if length(distinct(p.remove_headers)) != length(p.remove_headers)
+    ]) == 0
+    error_message = "remove_headers no puede tener encabezados repetidos."
   }
 }
