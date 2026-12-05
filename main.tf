@@ -149,6 +149,8 @@ resource "aws_cloudfront_distribution" "cloudfront" {
     origin_request_policy_id   = each.value.default_origin_request_policy_id
     response_headers_policy_id = each.value.default_response_headers_policy_id
     compress                   = each.value.default_compress
+    # Lista vacía => null: sin firma, mismo plan que v1.3.0
+    trusted_key_groups         = length(each.value.default_trusted_key_groups) > 0 ? each.value.default_trusted_key_groups : null
     dynamic "function_association" {
       for_each = each.value.default_function_association
       content {
@@ -178,6 +180,7 @@ resource "aws_cloudfront_distribution" "cloudfront" {
       origin_request_policy_id   = ordered_cache_behavior.value["origin_request_policy_id"]
       response_headers_policy_id = ordered_cache_behavior.value["response_headers_policy_id"]
       compress                   = ordered_cache_behavior.value["compress"]
+      trusted_key_groups         = length(ordered_cache_behavior.value["trusted_key_groups"]) > 0 ? ordered_cache_behavior.value["trusted_key_groups"] : null
       dynamic "function_association" {
         for_each = ordered_cache_behavior.value["function_association"]
         content {

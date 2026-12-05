@@ -100,6 +100,7 @@ variable "cloudfront_config" {
     default_response_headers_policy_id = optional(string, "")
     default_origin_request_policy_id   = optional(string, "")
     default_compress                   = bool
+    default_trusted_key_groups         = optional(list(string), [])
     default_function_association = optional(map(object({
       event_type   = string
       function_arn = string
@@ -119,6 +120,7 @@ variable "cloudfront_config" {
       origin_request_policy_id   = optional(string, "")
       response_headers_policy_id = optional(string, "")
       compress                   = bool
+      trusted_key_groups         = optional(list(string), [])
       function_association = optional(map(object({
         event_type   = string
         function_arn = string

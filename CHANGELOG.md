@@ -5,6 +5,13 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-05
+### Añadido
+- `default_trusted_key_groups` y `ordered_cache_behavior[*].trusted_key_groups` (opcionales, default `[]`): IDs de key groups para exigir URLs o cookies firmadas por comportamiento de caché
+- Pruebas con `terraform test` (`tests/trusted_key_groups_compat.tftest.hcl`, `tests/trusted_key_groups.tftest.hcl`)
+### Compatibilidad
+- Con listas vacías (default) el módulo envía `null`: plan idéntico a v1.3.0 (salida de `terraform test -verbose` comparada contra `main`)
+- No cambian `required_version` ni la versión mínima del provider (`trusted_key_groups` existe en el provider aws 5.82.0)
 ## [1.3.0] - 2026-11-11
 ### Añadido
 - Soporte para orígenes Lambda Function URL protegidos con OAC (`lambda_origin`)

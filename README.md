@@ -27,6 +27,7 @@ module "cloudfront" {
 - ✅ Integración con AWS WAF
 - ✅ Grupos de origen para failover
 - ✅ Asociación de funciones CloudFront y Lambda@Edge
+- ✅ URLs y cookies firmadas con key groups (`trusted_key_groups`) por comportamiento de caché
 - ✅ Restricciones geográficas
 
 ## Implementación y Configuración
@@ -171,6 +172,7 @@ variable "cloudfront_config" {
     default_response_headers_policy_id = string       # ID de la política de encabezados de respuesta
     default_origin_request_policy_id   = string       # ID de la política de solicitud de origen
     default_compress                   = bool         # Comprimir respuestas
+    default_trusted_key_groups         = list(string) # Opcional (default []): IDs de key groups para URLs/cookies firmadas
     
     # Asociación de funciones CloudFront para el comportamiento predeterminado
     default_function_association = list(object({
@@ -195,6 +197,7 @@ variable "cloudfront_config" {
       cache_policy_id            = string        # ID de la política de caché
       response_headers_policy_id = string        # ID de la política de encabezados de respuesta
       compress                   = bool          # Comprimir respuestas
+      trusted_key_groups         = list(string)  # Opcional (default []): IDs de key groups para URLs/cookies firmadas
       
       # Asociación de funciones CloudFront para este comportamiento
       function_association = list(object({
@@ -548,6 +551,91 @@ module "cloudfront_lambda" {
   }
 }
 ```
+
+#### Ejemplo con URLs firmadas (key groups)
+
+Las llaves públicas y los key groups **no los crea el módulo** (PC-IAC-023, mismo criterio que el permiso de Lambda): se declaran en el Root IaC y el módulo solo recibe los IDs.
+
+```hcl
+resource "aws_cloudfront_public_key" "signing" {
+  provider    = aws.principal
+  name        = "acme-demo-dev-signing-key"
+  encoded_key = file("${path.module}/keys/public_key.pem")
+}
+
+resource "aws_cloudfront_key_group" "signing" {
+  provider = aws.principal
+  name     = "acme-demo-dev-signing-group"
+  items    = [aws_cloudfront_public_key.signing.id]
+}
+
+module "cloudfront_signed" {
+  source = "git::https://github.com/somospragma/cloudops-ref-repo-aws-cloudfront-terraform.git?ref=v1.4.0"
+
+  providers = {
+    aws.project = aws.principal
+  }
+
+  client      = "acme"
+  project     = "demo"
+  environment = "dev"
+
+  cloudfront_config = {
+    site = {
+      oac_description      = "OAC S3"
+      oac_origin           = "s3"
+      oac_signing_behavior = "always"
+      oac_signing_protocol = "sigv4"
+      comment              = "Distribución con contenido privado firmado"
+      default_root_object  = "index.html"
+      enabled              = true
+      http_version         = "http2"
+      price_class          = "PriceClass_100"
+      restriction_type     = "none"
+
+      s3_origin = {
+        web = { domain_name = "acme-demo-dev-s3-web.s3.us-east-1.amazonaws.com" }
+      }
+
+      default_allowed_methods        = ["GET", "HEAD"]
+      default_cached_methods         = ["GET", "HEAD"]
+      default_target_origin          = "web"
+      default_viewer_protocol_policy = "redirect-to-https"
+      default_cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+      default_compress               = true
+
+      ordered_cache_behavior = {
+        private = {
+          path_pattern           = "/private/*"
+          allowed_methods        = ["GET", "HEAD"]
+          cached_methods         = ["GET", "HEAD"]
+          target_origin_id       = "web"
+          viewer_protocol_policy = "redirect-to-https"
+          cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+          compress               = true
+          trusted_key_groups     = [aws_cloudfront_key_group.signing.id]
+        }
+      }
+
+      viewer_certificate = {
+        default = {
+          acm_certificate_arn      = ""
+          minimum_protocol_version = "TLSv1"
+          ssl_support_method       = null
+        }
+      }
+    }
+  }
+}
+```
+
+Consideraciones para `trusted_key_groups`:
+
+- Las llaves y los key groups no los crea el módulo (PC-IAC-023); se crean por aparte y se pasan por ID.
+- Una lista vacía (valor por defecto) se envía como `null`: el plan es idéntico al de v1.3.0.
+- Quitar la lista de un `ordered_cache_behavior` retira la exigencia de firma de ese comportamiento.
+- En el comportamiento predeterminado el provider marca el atributo como Optional+Computed: quitar `default_trusted_key_groups` puede no retirar la firma en AWS. Revise el plan antes de aplicar.
+- El origen debe seguir protegido (OAC + bucket policy); de lo contrario la firma se puede saltear accediendo directo al origen.
 
 ### Comparación: CloudFront Functions vs Lambda@Edge
 
