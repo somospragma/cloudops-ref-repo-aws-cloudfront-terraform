@@ -96,13 +96,17 @@ variable "cloudfront_config" {
     default_cached_methods             = list(string)
     default_target_origin              = string
     default_viewer_protocol_policy     = string
-    default_cache_policy_id            = string
+    default_cache_policy_id            = optional(string, "")
+    default_cache_policy_key           = optional(string, "")
     default_response_headers_policy_id = optional(string, "")
+    default_response_headers_policy_key = optional(string, "")
     default_origin_request_policy_id   = optional(string, "")
+    default_origin_request_policy_key  = optional(string, "")
     default_compress                   = bool
     default_function_association = optional(map(object({
       event_type   = string
-      function_arn = string
+      function_arn = optional(string, "")
+      function_key = optional(string, "")
     })), {})
     default_lambda_function_association = optional(map(object({
       event_type   = string
@@ -115,13 +119,17 @@ variable "cloudfront_config" {
       cached_methods             = list(string)
       target_origin_id           = string
       viewer_protocol_policy     = string
-      cache_policy_id            = string
+      cache_policy_id            = optional(string, "")
+      cache_policy_key           = optional(string, "")
       origin_request_policy_id   = optional(string, "")
+      origin_request_policy_key  = optional(string, "")
       response_headers_policy_id = optional(string, "")
+      response_headers_policy_key = optional(string, "")
       compress                   = bool
       function_association = optional(map(object({
         event_type   = string
-        function_arn = string
+        function_arn = optional(string, "")
+        function_key = optional(string, "")
       })), {})
       lambda_function_association = optional(map(object({
         event_type   = string
@@ -251,6 +259,43 @@ variable "cloudfront_config" {
   
   validation {
     condition = alltrue([
+      for k, v in var.cloudfront_config :
+      (v.default_cache_policy_id != "") != (v.default_cache_policy_key != "")
+    ])
+    error_message = "Cada distribución debe indicar default_cache_policy_id o default_cache_policy_key, y solo uno."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.cloudfront_config : [
+        for bk, b in v.ordered_cache_behavior : (b.cache_policy_id != "") != (b.cache_policy_key != "")
+      ]
+    ]))
+    error_message = "Cada comportamiento ordenado debe indicar cache_policy_id o cache_policy_key, y solo uno."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.cloudfront_config : concat(
+        [v.default_cache_policy_key == "" ? true : contains(keys(var.cache_policies), v.default_cache_policy_key)],
+        [v.default_origin_request_policy_key == "" ? true : contains(keys(var.origin_request_policies), v.default_origin_request_policy_key)],
+        [v.default_response_headers_policy_key == "" ? true : contains(keys(var.response_headers_policies), v.default_response_headers_policy_key)],
+        [for bk, b in v.ordered_cache_behavior : b.cache_policy_key == "" ? true : contains(keys(var.cache_policies), b.cache_policy_key)],
+        [for bk, b in v.ordered_cache_behavior : b.origin_request_policy_key == "" ? true : contains(keys(var.origin_request_policies), b.origin_request_policy_key)],
+        [for bk, b in v.ordered_cache_behavior : b.response_headers_policy_key == "" ? true : contains(keys(var.response_headers_policies), b.response_headers_policy_key)]
+      )
+    ]))
+    error_message = "Cada *_policy_key debe existir como clave en cache_policies, origin_request_policies o response_headers_policies."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.cloudfront_config : concat(
+        [for fk, f in v.default_function_association : f.function_key == "" ? f.function_arn != "" : (f.function_arn == "" && contains(keys(var.functions), f.function_key))],
+        [for bk, b in v.ordered_cache_behavior : [for fk, f in b.function_association : f.function_key == "" ? f.function_arn != "" : (f.function_arn == "" && contains(keys(var.functions), f.function_key))]]
+      )
+    ]))
+    error_message = "Cada asociación de función debe indicar function_arn o una function_key que exista en functions, y solo una."
+  }
+  validation {
+    condition = alltrue([
       for k, v in var.cloudfront_config : alltrue([
         for func_key, func in v.default_lambda_function_association : 
           contains(["viewer-request", "viewer-response", "origin-request", "origin-response"], func.event_type)
@@ -259,3 +304,108 @@ variable "cloudfront_config" {
     error_message = "Los event_type para lambda_function_association deben ser: viewer-request, viewer-response, origin-request, origin-response."
   }
 }
+
+###########################################
+########## Políticas y funciones propias ##
+###########################################
+variable "cache_policies" {
+  description = "Políticas de caché a crear. Un comportamiento las usa por clave (default_cache_policy_key o cache_policy_key). Con max_ttl = 0 no se comprime y el comportamiento no cachea."
+  type = map(object({
+    comment                       = optional(string, "")
+    min_ttl                       = optional(number, 0)
+    default_ttl                   = optional(number, 86400)
+    max_ttl                       = optional(number, 31536000)
+    cookie_behavior               = optional(string, "none")
+    cookies                       = optional(list(string), [])
+    header_behavior               = optional(string, "none")
+    headers                       = optional(list(string), [])
+    query_string_behavior         = optional(string, "none")
+    query_strings                 = optional(list(string), [])
+    enable_accept_encoding_gzip   = optional(bool, null)
+    enable_accept_encoding_brotli = optional(bool, null)
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.cache_policies :
+      v.min_ttl <= v.default_ttl && v.default_ttl <= v.max_ttl
+    ])
+    error_message = "En cada política de caché, min_ttl <= default_ttl <= max_ttl."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.cache_policies :
+      contains(["none", "whitelist", "allExcept", "all"], v.cookie_behavior) &&
+      contains(["none", "whitelist"], v.header_behavior) &&
+      contains(["none", "whitelist", "allExcept", "all"], v.query_string_behavior)
+    ])
+    error_message = "cookie_behavior y query_string_behavior: none, whitelist, allExcept o all. header_behavior: none o whitelist."
+  }
+}
+
+variable "origin_request_policies" {
+  description = "Políticas de petición al origen a crear. Un comportamiento las usa por clave (default_origin_request_policy_key u origin_request_policy_key)."
+  type = map(object({
+    comment               = optional(string, "")
+    cookie_behavior       = optional(string, "none")
+    cookies               = optional(list(string), [])
+    header_behavior       = optional(string, "none")
+    headers               = optional(list(string), [])
+    query_string_behavior = optional(string, "none")
+    query_strings         = optional(list(string), [])
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.origin_request_policies :
+      contains(["none", "whitelist", "all"], v.cookie_behavior) &&
+      contains(["none", "whitelist", "allViewer", "allViewerAndWhitelistCloudFront", "allExcept"], v.header_behavior) &&
+      contains(["none", "whitelist", "all"], v.query_string_behavior)
+    ])
+    error_message = "cookie_behavior y query_string_behavior: none, whitelist o all. header_behavior: none, whitelist, allViewer, allViewerAndWhitelistCloudFront o allExcept."
+  }
+}
+
+variable "response_headers_policies" {
+  description = "Políticas de encabezados de respuesta a crear. Un comportamiento las usa por clave (default_response_headers_policy_key o response_headers_policy_key)."
+  type = map(object({
+    comment = optional(string, "")
+    hsts = optional(object({
+      max_age_sec        = number
+      include_subdomains = optional(bool, true)
+      preload            = optional(bool, false)
+    }), null)
+    content_type_options    = optional(bool, false)
+    frame_option            = optional(string, null)
+    referrer_policy         = optional(string, null)
+    content_security_policy = optional(string, null)
+    custom_headers          = optional(map(string), {})
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.response_headers_policies :
+      v.frame_option == null ? true : contains(["DENY", "SAMEORIGIN"], v.frame_option)
+    ])
+    error_message = "frame_option debe ser DENY o SAMEORIGIN."
+  }
+}
+
+variable "functions" {
+  description = "CloudFront Functions a crear. Una asociación las usa por clave (function_key). El código lo entrega quien llama."
+  type = map(object({
+    runtime = optional(string, "cloudfront-js-2.0")
+    comment = optional(string, "")
+    publish = optional(bool, true)
+    code    = string
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.functions :
+      contains(["cloudfront-js-1.0", "cloudfront-js-2.0"], v.runtime)
+    ])
+    error_message = "runtime debe ser cloudfront-js-1.0 o cloudfront-js-2.0."
+  }
+}
+

@@ -237,3 +237,28 @@ variable "cloudfront_config" {
     error_message = "El valor de default_target_origin debe ser una clave válida en s3_origin o lb_origin."
   }
 }
+
+variable "cache_policies" {
+  description = "Políticas de caché propias"
+  type        = any
+  default     = {}
+}
+
+variable "origin_request_policies" {
+  description = "Políticas de petición al origen propias"
+  type        = any
+  default     = {}
+}
+
+variable "response_headers_policies" {
+  description = "Políticas de encabezados de respuesta propias"
+  type        = any
+  default     = {}
+}
+
+variable "functions" {
+  description = "CloudFront Functions propias"
+  type        = any
+  default     = {}
+}
+

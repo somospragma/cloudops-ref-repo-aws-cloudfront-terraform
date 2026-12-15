@@ -77,6 +77,10 @@ module "cloudfront" {
 | aws_cloudfront_origin_access_control | Control de acceso de origen para S3 |
 | aws_cloudfront_origin_access_control (oac_lambda) | Control de acceso de origen tipo `lambda` para Lambda Function URL |
 | aws_cloudfront_vpc_origin | Origen VPC para ALB |
+| aws_cloudfront_cache_policy | Política de caché propia (opcional) |
+| aws_cloudfront_origin_request_policy | Política de petición al origen propia (opcional) |
+| aws_cloudfront_response_headers_policy | Política de encabezados de respuesta propia (opcional) |
+| aws_cloudfront_function | CloudFront Function (opcional) |
 
 > El `aws_lambda_permission` que autoriza a CloudFront a invocar la Function URL **no es gestionado por este módulo** y debe crearse por aparte.
 
@@ -240,12 +244,48 @@ variable "cloudfront_config" {
 }
 ```
 
+### Políticas y funciones propias
+Además de usar ids administrados de AWS, el módulo puede crear políticas de caché, de petición al origen y de encabezados de respuesta, y CloudFront Functions. Un comportamiento las usa por clave, y no por id, así no hay ciclo entre la raíz y el módulo. Con `default_cache_policy_key` o `cache_policy_key` se usa una política de `cache_policies`; con `default_cache_policy_id` o `cache_policy_id`, un id recibido. Se indica uno solo de los dos.
+
+```hcl
+cache_policies = {
+  static = { default_ttl = 86400, max_ttl = 31536000 }
+  none   = { default_ttl = 0, max_ttl = 0 }
+}
+response_headers_policies = {
+  security = {
+    hsts                 = { max_age_sec = 31536000 }
+    content_type_options = true
+    frame_option         = "DENY"
+    referrer_policy      = "strict-origin-when-cross-origin"
+    custom_headers       = { "Permissions-Policy" = "camera=(), microphone=(), geolocation=()" }
+  }
+}
+functions = {
+  spa = { code = file("${path.module}/functions/spa-router.js") }
+}
+cloudfront_config = {
+  site = {
+    # ...
+    default_cache_policy_key            = "static"
+    default_response_headers_policy_key = "security"
+    default_function_association = {
+      spa = { event_type = "viewer-request", function_key = "spa" }
+    }
+  }
+}
+```
+
 ### Valores de Salida
 
 | Nombre | Descripción |
 |--------|-------------|
 | cloudfront_info | Información sobre las distribuciones CloudFront creadas, incluyendo domain_name, cloudfront_id y cloudfront_arn |
 | oac_lambda_info | IDs y ARNs de los OAC de orígenes Lambda, con clave `<cloudfront>-<lambda_origin>` |
+| cache_policy_ids | ID de cada política de caché creada |
+| origin_request_policy_ids | ID de cada política de petición al origen creada |
+| response_headers_policy_ids | ID de cada política de encabezados de respuesta creada |
+| function_arns | ARN de cada CloudFront Function creada |
 
 ### Ejemplos de Uso
 
