@@ -6,7 +6,11 @@ module "cloudfront" {
   client      = var.client
   project     = var.project
   environment = var.environment
-  cloudfront_config = var.cloudfront_config
+  cloudfront_config         = var.cloudfront_config
+  cache_policies            = var.cache_policies
+  origin_request_policies   = var.origin_request_policies
+  response_headers_policies = var.response_headers_policies
+  functions                 = var.functions
 }
 
 # El permiso de invocación de la Function URL NO lo crea el módulo (PC-IAC-023).

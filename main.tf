@@ -145,12 +145,12 @@ resource "aws_cloudfront_distribution" "cloudfront" {
     cached_methods             = each.value.default_cached_methods
     target_origin_id           = each.value.default_target_origin
     viewer_protocol_policy     = each.value.default_viewer_protocol_policy
-    cache_policy_id            = each.value.default_cache_policy_id
-    origin_request_policy_id   = each.value.default_origin_request_policy_id
-    response_headers_policy_id = each.value.default_response_headers_policy_id
+    cache_policy_id            = local.default_cache_policy_ids[each.key]
+    origin_request_policy_id   = local.default_origin_request_policy_ids[each.key]
+    response_headers_policy_id = local.default_response_headers_policy_ids[each.key]
     compress                   = each.value.default_compress
     dynamic "function_association" {
-      for_each = each.value.default_function_association
+      for_each = local.default_function_associations[each.key]
       content {
         event_type   = function_association.value["event_type"]
         function_arn = function_association.value["function_arn"]
@@ -167,7 +167,7 @@ resource "aws_cloudfront_distribution" "cloudfront" {
   }
 
   dynamic "ordered_cache_behavior" {
-    for_each = each.value.ordered_cache_behavior
+    for_each = local.ordered_behaviors[each.key]
     content {
       path_pattern               = ordered_cache_behavior.value["path_pattern"]
       allowed_methods            = ordered_cache_behavior.value["allowed_methods"]
@@ -197,12 +197,12 @@ resource "aws_cloudfront_distribution" "cloudfront" {
   }
 
   dynamic "viewer_certificate" {
-    for_each = each.value.viewer_certificate
+    for_each = length(each.value.viewer_certificate) > 0 ? each.value.viewer_certificate : local.default_viewer_certificate
     content {
-      acm_certificate_arn            = viewer_certificate.value["acm_certificate_arn"]
+      acm_certificate_arn            = viewer_certificate.value["acm_certificate_arn"] == "" ? null : viewer_certificate.value["acm_certificate_arn"]
       cloudfront_default_certificate = viewer_certificate.value["acm_certificate_arn"] == "" ? true : false
       minimum_protocol_version       = viewer_certificate.value["minimum_protocol_version"]
-      ssl_support_method             = viewer_certificate.value["ssl_support_method"]
+      ssl_support_method             = viewer_certificate.value["acm_certificate_arn"] == "" || viewer_certificate.value["ssl_support_method"] == "" ? null : viewer_certificate.value["ssl_support_method"]
     }
   }
 
@@ -247,3 +247,153 @@ resource "aws_cloudfront_distribution" "cloudfront" {
     each.value.additional_tags
   )
 }
+
+# ============================================================================
+# Políticas y funciones propias (opcionales). Los comportamientos las usan por clave.
+# ============================================================================
+resource "aws_cloudfront_cache_policy" "this" {
+  provider    = aws.project
+  for_each    = var.cache_policies
+  name        = local.cache_policy_names[each.key]
+  comment     = each.value.comment
+  min_ttl     = each.value.min_ttl
+  default_ttl = each.value.default_ttl
+  max_ttl     = each.value.max_ttl
+  parameters_in_cache_key_and_forwarded_to_origin {
+    enable_accept_encoding_gzip   = coalesce(each.value.enable_accept_encoding_gzip, each.value.max_ttl > 0)
+    enable_accept_encoding_brotli = coalesce(each.value.enable_accept_encoding_brotli, each.value.max_ttl > 0)
+    cookies_config {
+      cookie_behavior = each.value.cookie_behavior
+      dynamic "cookies" {
+        for_each = length(each.value.cookies) > 0 ? [1] : []
+        content {
+          items = each.value.cookies
+        }
+      }
+    }
+    headers_config {
+      header_behavior = each.value.header_behavior
+      dynamic "headers" {
+        for_each = length(each.value.headers) > 0 ? [1] : []
+        content {
+          items = each.value.headers
+        }
+      }
+    }
+    query_strings_config {
+      query_string_behavior = each.value.query_string_behavior
+      dynamic "query_strings" {
+        for_each = length(each.value.query_strings) > 0 ? [1] : []
+        content {
+          items = each.value.query_strings
+        }
+      }
+    }
+  }
+}
+
+resource "aws_cloudfront_origin_request_policy" "this" {
+  provider = aws.project
+  for_each = var.origin_request_policies
+  name     = local.origin_request_policy_names[each.key]
+  comment  = each.value.comment
+  cookies_config {
+    cookie_behavior = each.value.cookie_behavior
+    dynamic "cookies" {
+      for_each = length(each.value.cookies) > 0 ? [1] : []
+      content {
+        items = each.value.cookies
+      }
+    }
+  }
+  headers_config {
+    header_behavior = each.value.header_behavior
+    dynamic "headers" {
+      for_each = length(each.value.headers) > 0 ? [1] : []
+      content {
+        items = each.value.headers
+      }
+    }
+  }
+  query_strings_config {
+    query_string_behavior = each.value.query_string_behavior
+    dynamic "query_strings" {
+      for_each = length(each.value.query_strings) > 0 ? [1] : []
+      content {
+        items = each.value.query_strings
+      }
+    }
+  }
+}
+
+resource "aws_cloudfront_response_headers_policy" "this" {
+  provider = aws.project
+  for_each = var.response_headers_policies
+  name     = local.response_headers_policy_names[each.key]
+  comment  = each.value.comment
+  dynamic "security_headers_config" {
+    for_each = each.value.hsts != null || each.value.content_type_options || each.value.frame_option != null || each.value.referrer_policy != null || each.value.content_security_policy != null ? [1] : []
+    content {
+      dynamic "strict_transport_security" {
+        for_each = each.value.hsts != null ? [each.value.hsts] : []
+        content {
+          access_control_max_age_sec = strict_transport_security.value.max_age_sec
+          include_subdomains         = strict_transport_security.value.include_subdomains
+          preload                    = strict_transport_security.value.preload
+          override                   = true
+        }
+      }
+      dynamic "content_type_options" {
+        for_each = each.value.content_type_options ? [1] : []
+        content {
+          override = true
+        }
+      }
+      dynamic "frame_options" {
+        for_each = each.value.frame_option != null ? [each.value.frame_option] : []
+        content {
+          frame_option = frame_options.value
+          override     = true
+        }
+      }
+      dynamic "referrer_policy" {
+        for_each = each.value.referrer_policy != null ? [each.value.referrer_policy] : []
+        content {
+          referrer_policy = referrer_policy.value
+          override        = true
+        }
+      }
+      dynamic "content_security_policy" {
+        for_each = each.value.content_security_policy != null ? [each.value.content_security_policy] : []
+        content {
+          content_security_policy = content_security_policy.value
+          override                = true
+        }
+      }
+    }
+  }
+  dynamic "custom_headers_config" {
+    for_each = length(each.value.custom_headers) > 0 ? [1] : []
+    content {
+      dynamic "items" {
+        for_each = each.value.custom_headers
+        content {
+          header   = items.key
+          value    = items.value
+          override = true
+        }
+      }
+    }
+  }
+}
+
+resource "aws_cloudfront_function" "this" {
+  provider = aws.project
+  for_each = var.functions
+  name     = local.function_names[each.key]
+  runtime  = each.value.runtime
+  comment  = each.value.comment
+  publish  = each.value.publish
+  code     = each.value.code
+}
+
