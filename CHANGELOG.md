@@ -6,6 +6,8 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.0.
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.4.0] - 2026-12-17
 ### Added
 - Políticas propias, referenciables por clave desde los comportamientos: `cache_policies`, `origin_request_policies` y `response_headers_policies`, con las claves `default_cache_policy_key`, `cache_policy_key`, `default_origin_request_policy_key`, `origin_request_policy_key`, `default_response_headers_policy_key` y `response_headers_policy_key`. Los ids administrados de AWS se siguen aceptando.
 - `functions`: CloudFront Functions propias, referenciables con `function_key` en las asociaciones. El código lo entrega quien llama.
